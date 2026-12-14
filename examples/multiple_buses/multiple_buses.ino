@@ -20,7 +20,7 @@
  *   (or any other I2C devices on each bus)
  *
  * This shows the key advantage of WirePIO over hardware I2C:
- * unlimited independent buses without multiplexers.
+ * independent buses without multiplexers.
  */
 
 #include <Arduino.h>

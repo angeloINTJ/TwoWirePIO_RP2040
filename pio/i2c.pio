@@ -1,6 +1,6 @@
 ;
 ; @file i2c.pio
-; @brief I2C Master Bit-Bang State Machine for RP2040 PIO (31 instructions).
+; @brief I2C Master Bit-Bang State Machine for RP2040 PIO (32 instructions).
 ;
 ; Part of WirePIO — TwoWire-compatible I2C using PIO+DMA.
 ; Ported directly from BMx280PIO_RP2040, verified on hardware.

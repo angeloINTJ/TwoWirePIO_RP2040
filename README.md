@@ -1,6 +1,6 @@
 # TwoWirePIO_RP2040
 
-> TwoWire-compatible I2C using PIO+DMA for RP2040. Unlimited buses on any GPIO pins.
+> TwoWire-compatible I2C using PIO+DMA for RP2040. Extra buses on any GPIO pins.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-compatible-orange.svg)](https://platformio.org/)
@@ -18,7 +18,7 @@ Arduino's `Wire.h` (TwoWire).
 
 ## Features
 
-- **Unlimited I2C buses** — up to 4 independent buses on any GPIO pins
+- **Extra I2C buses** — up to 4 per PIO block on any GPIO pins, and more in GPIO bit-bang mode
 - **PIO+DMA burstRead** — zero-CPU 8-byte burst transfers via DMA
 - **Drop-in Wire replacement** — `WirePIO bus(2,3); bus.begin();`
 - **GPIO bit-bang fallback** — works even without PIO resources
@@ -65,14 +65,21 @@ void setup() {
 
 ## Multiple Buses
 
-Each WirePIO bus uses 2 PIO state machines (TX + RX). The RP2040 has
-8 SMs total across pio0 and pio1, supporting up to 4 independent buses.
+Each WirePIO bus uses one PIO state machine and two DMA channels (TX and RX);
+async transfers claim two more. The I2C program fills all 32 instruction slots
+of a PIO block and is shared by every bus on that block, so a block runs up to
+4 buses and no other PIO program. On the Pico W, the Wi-Fi driver also loads a
+PIO program, so it cannot share a block with this one. A bus that finds no free
+state machine or DMA channel keeps working in GPIO bit-bang mode.
+
+The four buses below share pio0, the default block; pass `pio1` to the
+constructor to use the other one.
 
 ```cpp
 WirePIO bus1(2, 3);   // Sensors on pio0
 WirePIO bus2(4, 5);   // Display on pio0
-WirePIO bus3(6, 7);   // ADC on pio1
-WirePIO bus4(8, 9);   // EEPROM on pio1
+WirePIO bus3(6, 7);   // ADC on pio0
+WirePIO bus4(8, 9);   // EEPROM on pio0
 
 bus1.begin();
 bus2.begin();
@@ -165,9 +172,10 @@ WirePIO (TwoWire-compatible API)
 
 ## Limitations
 
-- PIO program: 31 instructions (fits within RP2040's 32-instruction limit)
-- Max 8 PIO state machines per RP2040 → up to 8 I2C buses simultaneously
-  (or fewer if other PIO programs are loaded)
+- PIO program: 32 instructions, the whole instruction memory of a PIO block
+- Up to 4 PIO buses per block and 6 in total, since each bus takes two of the
+  RP2040's 12 DMA channels; fewer with async transfers or when other code
+  uses PIO or DMA. Further buses run in GPIO bit-bang mode
 - Slave mode uses hardware I2C peripheral (requires I2C-capable pins)
 - No clock stretching in PIO master
 

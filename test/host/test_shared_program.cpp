@@ -28,11 +28,15 @@ static void run(const char *name, void (*scenario)()) {
     int before = g_failures;
     std::printf("%s\n", name);
     scenario();
+    // The scenario's buses are gone by now: nothing they took may be left.
     for (int i = 0; i < NUM_PIOS; i++) {
         CHECK(g_fake_pio[i].bad_removes == 0, "removed a program that was not loaded");
         CHECK(g_fake_pio[i].bad_unclaims == 0, "unclaimed a state machine that was not claimed");
+        CHECK(fake_claimed_sms(i) == 0, "every state machine is free once the buses are gone");
+        CHECK(!loaded(i), "no program is left loaded once the buses are gone");
     }
     CHECK(g_fake_dma.bad_unclaims == 0, "unclaimed a DMA channel that was not claimed");
+    CHECK(fake_claimed_dma() == 0, "every DMA channel is free once the buses are gone");
     std::printf("  %s\n", g_failures == before ? "ok" : "FAILED");
 }
 
@@ -129,14 +133,34 @@ static void blocks_are_independent() {
     CHECK(!loaded(1), "ending b unloads pio1");
 }
 
-// Calling end() twice releases nothing twice.
+// Calling end() twice releases nothing twice and leaves a neighbour alone.
 static void end_twice() {
-    WirePIOTransport a(2, 3);
-    CHECK(start(a, pio0), "a starts on pio0");
+    WirePIOTransport a(2, 3), b(4, 5);
+    CHECK(start(a, pio0) && start(b, pio0), "a and b start on pio0");
     a.end();
     a.end();
-    CHECK(g_fake_pio[0].removes == 1, "the program is removed once");
-    CHECK(fake_claimed_dma() == 0, "every DMA channel is free");
+    CHECK(!a.isPIOActive(), "a is off PIO after end()");
+    CHECK(loaded(0), "the program stays loaded for b");
+    CHECK(fake_claimed_sms(0) == 1, "b keeps its state machine");
+    CHECK(g_fake_pio[0].removes == 0, "nothing is removed while b runs");
+    b.end();
+    CHECK(g_fake_pio[0].removes == 1, "the program is removed once, when b ends");
+}
+
+// The first bus on a block gets a state machine but no DMA channel: it must
+// remove the program it loaded and give back what it took.
+static void first_bus_fails_on_dma() {
+    g_fake_dma.limit = 1;
+    WirePIOTransport a(2, 3), b(4, 5);
+    CHECK(a.beginGPIO(), "a gets its pins");
+    CHECK(!a.beginPIO(pio0), "a finds only one free DMA channel");
+    CHECK(!loaded(0), "the failed start leaves no program loaded");
+    CHECK(g_fake_pio[0].removes == 1, "the program a loaded is removed once");
+    CHECK(fake_claimed_sms(0) == 0, "a gives back its state machine");
+    CHECK(fake_claimed_dma() == 0, "a gives back its DMA channel");
+    g_fake_dma.limit = NUM_DMA_CHANNELS;
+    CHECK(start(b, pio0), "b starts once DMA channels are free");
+    CHECK(loaded(0), "b loads the program again");
 }
 
 // The RP2350 has a third block. Under AddressSanitizer, indexing a per-block
@@ -158,6 +182,7 @@ int main() {
     run("first bus fails to start", first_bus_fails_to_start);
     run("blocks are independent", blocks_are_independent);
     run("end twice", end_twice);
+    run("first bus fails on DMA", first_bus_fails_on_dma);
     run("third PIO block (RP2350)", third_pio_block);
     std::printf("\n%d failure(s)\n", g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -178,6 +178,8 @@ WirePIO (TwoWire-compatible API)
   uses PIO or DMA. Further buses run in GPIO bit-bang mode
 - Slave mode uses hardware I2C peripheral (requires I2C-capable pins)
 - No clock stretching in PIO master
+- Start and stop buses from one core at a time: the bookkeeping of the
+  shared PIO program has no lock
 
 ## Installation
 

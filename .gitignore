@@ -24,3 +24,5 @@ Thumbs.db
 # Claude
 .claude/
 library-registry/
+
+test/host/build/

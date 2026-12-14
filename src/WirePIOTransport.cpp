@@ -238,11 +238,11 @@ int WirePIOTransport::scan() {
 // PIO+DMA LIFECYCLE
 // =========================================================================
 
-// Static cache: offset of the i2c_master program in each PIO block.
-// The earlephilhower PIO allocator doesn't detect duplicate programs,
-// so the first instance loads normally and caches the offset; subsequent
-// instances reuse it instead of failing on PICO_ERROR_INSUFFICIENT_RESOURCES.
-static int _shared_i2c_offset_wp[2] = {-1, -1};
+// The program fills a whole PIO block, so every bus on a block runs the same loaded copy.
+// The first bus on a block loads it and the last one to end removes it;
+// the user count says whether the cached offset is valid.
+static int     _shared_i2c_offset_wp[NUM_PIOS];  // valid only while the block has users
+static uint8_t _shared_i2c_users_wp[NUM_PIOS];   // buses running the program, per block
 
 bool WirePIOTransport::beginPIO(PIO pio) {
     if (_pioReady) return true;
@@ -251,8 +251,8 @@ bool WirePIOTransport::beginPIO(PIO pio) {
     _pio = pio;
     uint pio_idx = pio_get_index(_pio);
 
-    if (_shared_i2c_offset_wp[pio_idx] >= 0) {
-        // Program already loaded by another instance — reuse its offset
+    if (_shared_i2c_users_wp[pio_idx] > 0) {
+        // Program already loaded by another bus on this block — reuse its offset
         _offset = _shared_i2c_offset_wp[pio_idx];
     } else {
         // First instance on this PIO block — load the program normally
@@ -264,8 +264,7 @@ bool WirePIOTransport::beginPIO(PIO pio) {
     // Claim a state machine
     int sm = pio_claim_unused_sm(_pio, false);
     if (sm < 0) {
-        pio_remove_program(_pio, &i2c_master_program, _offset);
-        _shared_i2c_offset_wp[pio_idx] = -1;
+        if (_shared_i2c_users_wp[pio_idx] == 0) pio_remove_program(_pio, &i2c_master_program, _offset);
         _offset = -1;
         return false;
     }
@@ -295,13 +294,14 @@ bool WirePIOTransport::beginPIO(PIO pio) {
         if (_dmaTx >= 0) { dma_channel_unclaim(_dmaTx); _dmaTx = -1; }
         if (_dmaRx >= 0) { dma_channel_unclaim(_dmaRx); _dmaRx = -1; }
         pio_sm_unclaim(_pio, _sm);
-        pio_remove_program(_pio, &i2c_master_program, _offset);
-        _shared_i2c_offset_wp[pio_idx] = -1;
+        _sm = -1;
+        if (_shared_i2c_users_wp[pio_idx] == 0) pio_remove_program(_pio, &i2c_master_program, _offset);
         _offset = -1;
         return false;
     }
 
     _pioReady = true;
+    _shared_i2c_users_wp[pio_idx]++;
     return true;
 }
 
@@ -322,9 +322,10 @@ void WirePIOTransport::end() {
         if (_pio && _offset >= 0) {
             pio_sm_set_enabled(_pio, _sm, false);
             pio_sm_unclaim(_pio, _sm);
-            pio_remove_program(_pio, &i2c_master_program, _offset);
             uint pio_idx = pio_get_index(_pio);
-            if (pio_idx < 2) _shared_i2c_offset_wp[pio_idx] = -1;
+            if (_shared_i2c_users_wp[pio_idx] > 0 && --_shared_i2c_users_wp[pio_idx] == 0) {
+                pio_remove_program(_pio, &i2c_master_program, _offset);
+            }
         }
         _offset = -1;
         _sm = -1;

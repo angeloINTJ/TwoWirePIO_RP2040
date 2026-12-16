@@ -2,9 +2,10 @@
 
 > TwoWire-compatible I2C using PIO+DMA for RP2040. Extra buses on any GPIO pins.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![PlatformIO](https://img.shields.io/badge/PlatformIO-compatible-orange.svg)](https://platformio.org/)
-[![Platform: RP2040](https://img.shields.io/badge/Platform-RP2040-green.svg)](https://www.raspberrypi.com/products/rp2040/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-1f6355?style=flat-square&labelColor=5f5b54)](LICENSE)
+[![Platform: RP2040](https://img.shields.io/badge/Platform-RP2040-1f6355?style=flat-square&labelColor=5f5b54)](https://www.raspberrypi.com/products/rp2040/)
+[![Arduino Library Manager](https://img.shields.io/badge/Arduino-Library_Manager-1f6355?style=flat-square&labelColor=5f5b54)](https://docs.arduino.cc/libraries/wirepio/)
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-angelointj%2FWirePIO-1f6355?style=flat-square&labelColor=5f5b54)](https://registry.platformio.org/libraries/angelointj/WirePIO)
 
 ## Overview
 
@@ -166,7 +167,7 @@ WirePIO (TwoWire-compatible API)
 ## Performance
 
 - SCL frequency: ~65–87 kHz (conservative, spec-compliant timing)
-- PIO clock divider: `sys_clk / (freq * 20)` — 20 PIO cycles per I2C bit
+- PIO clock divider: `sys_clk / (freq * 18)` — 18 PIO cycles per I2C bit on the write path
 - DMA burst: 2 DMA channels per bus (TX → PIO, PIO → RX)
 - CPU usage during transfer: 0% (DMA handles everything)
 
@@ -194,24 +195,36 @@ WirePIO (TwoWire-compatible API)
 
 ### PlatformIO
 
-```ini
-lib_deps = TwoWirePIO_RP2040
-```
-
-Or with a specific version:
+The PlatformIO registry lists the library as `WirePIO`, the same name as in the
+Arduino Library Manager:
 
 ```ini
-lib_deps = angeloINTJ/TwoWirePIO_RP2040 @ ^1.3.2
+lib_deps = angelointj/WirePIO @ ^1.3.5
 ```
 
 ### Pico SDK (CMake)
 
 ```cmake
 add_subdirectory(path/to/TwoWirePIO_RP2040)
-target_link_libraries(your_target TwoWirePIO_RP2040)
+target_link_libraries(your_target WirePIO)
 ```
 
 ## Changelog
+
+### Unreleased
+
+On `master` and not in a release yet: the Arduino Library Manager and the PlatformIO
+registry have 1.3.5.
+
+- **The shared PIO program stays loaded while a bus still runs it.** In 1.3.5, `end()`
+  on one bus, or a `begin()` that failed, removed the I2C program that the other buses
+  on the same PIO block were running, and `pio2` on the RP2350 indexed past the
+  per-block tables. Each block now counts the buses that run the program. Checked on a
+  PC by the nine scenarios of `test/host/run.sh`, and `examples/multiple_buses` builds
+  for the RP2040; no run on a board is recorded.
+- The documentation says what the code does: one PIO state machine and two DMA channels
+  per bus, a 32-instruction program, up to 4 PIO buses per block and, on the RP2040, 6 in
+  total.
 
 ### v1.3.5 (2026-07-14)
 
